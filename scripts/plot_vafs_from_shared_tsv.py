@@ -9,48 +9,82 @@ import argparse
 import os
 
 argument_parser = argparse.ArgumentParser(description="Plot VAFs from shared TSV file")
-argument_parser.add_argument("--file_id", help="dx file ID of shared variant tsv file", nargs='+',required=True)
+argument_parser.add_argument("--file_id", help="dx file ID of shared variant tsv file", nargs='+',required=False)
+argument_parser.add_argument("--folder", help="name of shared variant tsv file", type=str, required=False)
 argument_parser.add_argument("--freemix", help="freemix value seen for contamination", type=float)
 
 # for id in list_of_ids, read tsv file
 args = argument_parser.parse_args()
 df=pd.DataFrame()
-for file_id in args.file_id:
-    try:
-        cmd = (
-            f"dx cat {file_id} "
-                )
-        output = subprocess.run(cmd, shell=True,
-                                    capture_output=True, check=False)
-        sample = pd.read_csv(io.BytesIO(output.stdout), sep="\t")
+if args.file_id:
+    bands_to_add = len(args.file_id)
+    for file_id in args.file_id:
+        try:
+            cmd = (
+                f"dx cat {file_id} "
+                    )
+            output = subprocess.run(cmd, shell=True,
+                                        capture_output=True, check=False)
+            sample = pd.read_csv(io.BytesIO(output.stdout), sep="\t")
 
-        cmd_2 = (
-            f"dx describe --name {file_id} "
-                )
-        output_2 = subprocess.run(cmd_2, shell=True,
-                                    capture_output=True, check=False)
-        file_name = output_2.stdout.decode().strip()
-    except Exception as e:
-        print(f"Error processing file ID {file_id}: {e}")
-        print(f"If running locally, check if you are logged into DNAnexus and have access to the file.")
-        quit()
-    print(sample)
-    sample["file"] = file_name.replace(".tsv", "")
-    sample["name_a"] = file_name.split("__vs__")[0].split("-")[1]
-    sample["name_b"] = file_name.split("__vs__")[1].split("-")[1]
-    sample["file"]=sample["name_a"]+"__vs__"+sample["name_b"]
-    # plot vafs
-    df_a = pd.DataFrame()
-    df_a= pd.concat([df_a,sample[["name_a", "af_a", "file"]]], axis=0, ignore_index=False)
-    df_a["af"] = df_a["af_a"]
-    df_a["name"] = df_a["name_a"]
-    df_b = pd.DataFrame()
-    df_b= pd.concat([df_b,sample[["name_b", "af_b", "file"]]], axis=0, ignore_index=False)
-    df_b["af"] = df_b["af_b"]
-    df_b["name"] = df_b["name_b"]
-    df_combined = pd.concat([df_a[["name", "af", "file"]], df_b[["name", "af", "file"]]], axis=0, ignore_index=True)
-    df = pd.concat([df, df_combined], axis=0, ignore_index=True)
-
+            cmd_2 = (
+                f"dx describe --name {file_id} "
+                    )
+            output_2 = subprocess.run(cmd_2, shell=True,
+                                        capture_output=True, check=False)
+            file_name = output_2.stdout.decode().strip()
+        except Exception as e:
+            print(f"Error processing file ID {file_id}: {e}")
+            print(f"If running locally, check if you are logged into DNAnexus and have access to the file.")
+            quit()
+        print(sample)
+        sample["file"] = file_name.replace(".tsv", "")
+        sample["name_a"] = file_name.split("__vs__")[0].split("-")[1]
+        sample["name_b"] = file_name.split("__vs__")[1].split("-")[1]
+        sample["file"]=sample["name_a"]+"__vs__"+sample["name_b"]
+        # plot vafs
+        df_a = pd.DataFrame()
+        df_a= pd.concat([df_a,sample[["name_a", "af_a", "file"]]], axis=0, ignore_index=False)
+        df_a["af"] = df_a["af_a"]
+        df_a["name"] = df_a["name_a"]
+        df_b = pd.DataFrame()
+        df_b= pd.concat([df_b,sample[["name_b", "af_b", "file"]]], axis=0, ignore_index=False)
+        df_b["af"] = df_b["af_b"]
+        df_b["name"] = df_b["name_b"]
+        df_combined = pd.concat([df_a[["name", "af", "file"]], df_b[["name", "af", "file"]]], axis=0, ignore_index=True)
+        df = pd.concat([df, df_combined], axis=0, ignore_index=True)
+elif args.folder:
+    # find folder with name args.folder locally and read all tsv files in that folder
+    if os.path.isdir(args.folder):
+        bands_to_add = 0
+        for file in os.listdir(args.folder):
+            if file.endswith(".tsv"):
+                bands_to_add += 1
+                try:
+                    sample = pd.read_csv(os.path.join(args.folder, file), sep="\t")
+                    file_name = file.replace(".tsv", "")
+                except Exception as e:
+                    print(f"Error processing file {file}: {e}")
+                    quit()
+                print(sample)
+                sample["file"] = file_name
+                sample["name_a"] = file_name.split("__vs__")[0]
+                sample["name_b"] = file_name.split("__vs__")[1]
+                sample["file"]=sample["name_a"]+"__vs__"+sample["name_b"]
+                # plot vafs
+                df_a = pd.DataFrame()
+                df_a= pd.concat([df_a,sample[["name_a", "af_a", "file"]]], axis=0, ignore_index=False)
+                df_a["af"] = df_a["af_a"]
+                df_a["name"] = df_a["name_a"]
+                df_b = pd.DataFrame()
+                df_b= pd.concat([df_b,sample[["name_b", "af_b", "file"]]], axis=0, ignore_index=False)
+                df_b["af"] = df_b["af_b"]
+                df_b["name"] = df_b["name_b"]
+                df_combined = pd.concat([df_a[["name", "af", "file"]], df_b[["name", "af", "file"]]], axis=0, ignore_index=True)
+                df = pd.concat([df, df_combined], axis=0, ignore_index=True)
+else:
+    print("Please provide either --file_id or --folder argument.")
+    quit()
 
 
 fig = make_subplots(
@@ -153,11 +187,11 @@ for index, content in contam_df.iterrows():
     if index == 0:
         bands=list(content.to_dict().values())
         for item in bands[1:4]:
-            fig.add_shape(type="rect",y0=(item-0.01), y1=(item+0.01), x0=-0.5, x1=(len(args.file_id)-0.5), fillcolor="red", opacity=0.1)
+            fig.add_shape(type="rect",y0=(item-0.01), y1=(item+0.01), x0=-0.5, x1=(bands_to_add-0.5), fillcolor="red", opacity=0.1)
     else:
         bands=list(content.to_dict().values())
         for item in bands[1:4]:
-            fig.add_shape(type="rect",y0=(item-0.01), y1=(item+0.01), x0=-0.5, x1=(len(args.file_id)-0.5), fillcolor="blue", opacity=0.1)
+            fig.add_shape(type="rect",y0=(item-0.01), y1=(item+0.01), x0=-0.5, x1=(bands_to_add-0.5), fillcolor="blue", opacity=0.1)
 
 fig.write_html(f"{file_name}_vaf_ranges.html")
 
